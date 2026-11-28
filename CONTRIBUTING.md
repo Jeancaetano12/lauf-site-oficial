@@ -21,6 +21,7 @@ Toda contribuição — seja corrigindo um bug, sugerindo uma melhoria, escreven
    - [8.1 Requisitos de Submissão e Aprovação](#1-requisitos-de-submissão-e-aprovação)
    - [8.2 Rastreabilidade e Limites de Tamanho de PR (800 linhas / 8 arquivos)](#2-rastreabilidade-e-limites-de-tamanho-de-pr)
    - [8.3 Funcionamento e Regras para PRs Empilhados (Stacked PRs)](#3-funcionamento-e-regras-para-prs-empilhados-stacked-prs)
+   - [8.4 Pull Requests em Rascunho (Draft PRs)](#4-pull-requests-em-rascunho-draft-prs)
 
 ---
 
@@ -107,9 +108,29 @@ O projeto utiliza **`pnpm workspaces`** e é estruturado em três pacotes princi
 
 ## 🌿 Fluxo de Trabalho Git e Branches
 
-Adotamos um fluxo **Trunk-Based simplificado**, onde todos os Pull Requests apontam diretamente para a branch **`main`**.
+Adotamos um fluxo **Trunk-Based simplificado**, onde todos os Pull Requests apontam diretamente para a branch **`main`** (exceto em cadeias de Stacked PRs).
 
-### 1. Nomenclatura Padrão de Branches
+### 1. Como Trabalhar em uma Issue (GitHub Project e Criação de Branch)
+Para manter a visibilidade do time e evitar trabalho duplicado, todo desenvolvimento deve estar vinculado ao quadro oficial no GitHub: **[Portal LAUF — Backlog & Desenvolvimento](https://github.com/users/Jeancaetano12/projects/1)**.
+
+1. **Escolha e assuma a issue:**
+   - Verifique se a issue **não** possui a label `status: bloqueado` e se não há outro colaborador atribuído (`Assignees`) ou com comentário recente informando início do trabalho.
+   - Atribua-se à issue (**Assign yourself**, caso tenha permissão) ou deixe um comentário avisando que vai assumi-la.
+   - No GitHub Project, altere o status do card de **`Todo`** para **`In Progress`**.
+2. **Crie a branch a partir da issue (sincronização automática):**
+   - Na página da issue no GitHub, localize a seção **Development** na barra lateral direita e clique em **Create a branch**.
+   - Ajuste o nome da branch para o padrão `<tipo>/<issue-id>-<descricao-curta>` (ex: `feat/38-redesign-calendario` **RETIRANDO TODO E QUALQUER CARACTER ESPECIAL COMO HÍFENS, ACENTOS, ETC**), mantendo a origem em `main` (ou na branch do PR anterior, no caso de *Stacked PR*).
+   - No seu terminal local, sincronize e mude para a branch criada:
+     ```bash
+     git fetch origin
+     git checkout feat/38-redesign-calendario
+     ```
+   - *(Alternativa local)*: caso crie a branch manualmente (`git checkout -b feat/38-redesign-calendario main`), lembre-se de informar `Closes #<id>` (ou preencher `Resolve a Issue: #<id>` no [template de PR](.github/pull_request_template.md)) para garantir a vinculação automática.
+3. **Sincronização automática de status:**
+   - Ao abrir o PR vinculado à issue, o GitHub conecta automaticamente o PR ao card correspondente no GitHub Project.
+   - Quando o PR for revisado e **mergeado na `main`**, o GitHub fecha a issue automaticamente e move o card no Project para **`Done`**.
+
+### 2. Nomenclatura Padrão de Branches
 Para manter a rastreabilidade com o backlog do GitHub, as branches devem seguir o formato:
 
 ```text
@@ -121,12 +142,12 @@ Para manter a rastreabilidade com o backlog do GitHub, as branches devem seguir 
 - `fix/45-expiracao-token-sessao`
 - `refactor/78-desacoplamento-solicitacoes`
 
-### 2. Exceções para Ajustes Menores
+### 3. Exceções para Ajustes Menores
 Para pequenas tarefas de manutenção, correções de digitação ou atualizações de documentação que não justifiquem a abertura prévia de uma issue, você pode omitir o ID da issue:
 - `chore/ajuste-script-lint`
 - `docs/atualiza-instrucoes-docker`
 
-### 3. Estratégia de Merge no GitHub
+### 4. Estratégia de Merge no GitHub
 - Utilizamos **Merge commit tradicional** ao integrar PRs na branch `main`. Isso garante a preservação da linha do tempo e de todos os micro-commits do autor para fins de histórico e aprendizado dos membros.
 
 ---
@@ -255,3 +276,22 @@ Para uma funcionalidade complexa (ex: Emissão de Certificados com QR Code):
    - Quando o PR 1 for mergeado na `main`, o autor deve:
      1. Acessar o PR 2 no GitHub e alterar a *base branch* para `main`.
      2. Fazer o rebase ou sincronização local da branch do PR 2 com a `main` atualizada (`git pull --rebase origin main`) e subir o push.
+
+---
+
+### 4. Pull Requests em Rascunho (Draft PRs)
+Um **Draft PR** é um Pull Request marcado como *"em andamento"* no GitHub. Enquanto permanecer como rascunho, ele **não pode ser mergeado** e indica aos mantenedores que o trabalho ainda não está pronto para aprovação final — mantendo o foco em alinhamento técnico e validação contínua.
+
+#### ✅ Quando usar Draft PRs
+- **Feedback antecipado de UI ou arquitetura:** Ideal para tarefas mais abertas (como reformulações visuais ou novas telas), permitindo validar um primeiro protótipo e screenshots com os mantenedores antes de finalizar todos os detalhes.
+- **Em PRs Empilhados (Stacked PRs):** Enquanto o PR base (ex: PR 1) ainda está em revisão, os PRs seguintes da pilha (PR 2, PR 3) podem ser abertos como **Draft** apontando para a branch anterior. Eles só devem ser marcados como *Ready for review* após o merge do PR anterior e a atualização da base para `main`.
+- **Validação de CI em progresso:** O pipeline do GitHub Actions (`lint`, `typecheck`, `build` e `test`) também executa em Draft PRs que apontam para `main`, permitindo testar tudo no ambiente de CI antes de solicitar revisão formal.
+
+#### 📋 Regras e Boas Práticas
+1. **Não abra Draft PR vazio apenas para "reservar" uma issue:** Para sinalizar que vai assumir uma tarefa, comente na própria issue ou avise no Discord da LAUF. Um Draft PR deve conter pelo menos um commit inicial com progresso real.
+2. **Respeite os mesmos limites de tamanho:** O status de rascunho não dispensa os limites de **800 linhas de diff** e **8 arquivos efetivos**. Se a entrega crescer além disso, divida em Stacked PRs antes de pedir revisão.
+3. **Critério para *Ready for review*:** Só retire o PR do modo Draft quando o CI estiver verde, os testes necessários estiverem implementados e o checklist do [template de Pull Request](.github/pull_request_template.md) estiver completo.
+4. **Manutenção da fila:** Draft PRs sem atualização por longos períodos podem ser encerrados pelos mantenedores (com aviso prévio) para manter o repositório organizado.
+
+#### 🛠️ Como abrir no GitHub
+Ao criar o Pull Request na interface do GitHub, clique na seta ao lado do botão **Create pull request** e selecione **Create draft pull request**. Quando estiver pronto para revisão formal, clique em **Ready for review** no final da página do PR.

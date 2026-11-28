@@ -16,7 +16,8 @@ Exemplos de comportamentos que contribuem para um ambiente positivo para a nossa
 - Ser respeitoso com opiniões, pontos de vista e experiências discordantes;
 - Dar e receber feedbacks construtivos de maneira graciosa;
 - Assumir a responsabilidade e pedir desculpas àqueles afetados por nossos erros, aprendendo com a experiência;
-- Focar no que é melhor não apenas para nós individualmente, mas para a comunidade em geral.
+- Focar no que é melhor não apenas para nós individualmente, mas para a comunidade em geral;
+- Respeitar o trabalho em andamento dos colegas, sinalizando claramente ao assumir uma issue, mantendo o status atualizado no GitHub Project e evitando sobreposição de tarefas sem alinhamento prévio.
 
 Exemplos de comportamentos inaceitáveis incluem:
 
@@ -38,7 +39,7 @@ Os líderes têm o direito e a responsabilidade de remover, editar ou rejeitar c
 
 ## Escopo
 
-Este Código de Conduta se aplica a todos os espaços comunitários da LAUF — incluindo este repositório no GitHub, canais no Discord, grupos de mensagens e eventos presenciais ou virtuais —, e também se aplica quando um indivíduo estiver representando oficialmente a Liga em espaços públicos.
+Este Código de Conduta se aplica a todos os espaços comunitários da LAUF — incluindo este repositório no GitHub, o quadro oficial no GitHub Project, canais no Discord, grupos de mensagens e eventos presenciais ou virtuais —, e também se aplica quando um indivíduo estiver representando oficialmente a Liga em espaços públicos.
 
 ---
 
