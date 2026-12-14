@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { api } from '../services/api';
-import { useAuth } from '../context/AuthContext'; // ajuste o caminho se o seu AuthContext estiver em outra pasta
+import { useAuth } from '../context/AuthContext';
 import {
     FiArrowLeft,
     FiMapPin,
@@ -17,7 +16,7 @@ import {
 } from 'react-icons/fi';
 import { LuCalendarX2 } from "react-icons/lu";
 import { GoChecklist } from "react-icons/go";
-import type { Aula } from '../hooks/useAulas';
+import { useAulaDetalhes, useAulas } from '../hooks/useAulas';
 import ModalEditarAula from '../components/ModalEditarAula';
 import ModalQrCode from '../components/ModalQrCode';
 import ModalListaPresenca from '../components/ModalListaPresenca';
@@ -34,14 +33,12 @@ export default function AulaDetalhes() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const { user } = useAuth();
-    const [aula, setAula] = useState<Aula | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const { aula, isLoading: loading, error } = useAulaDetalhes(id);
+    const { cancelarAula, isCanceling, cancelError } = useAulas();
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isQrModalOpen, setIsQrModalOpen] = useState(false);
     const [isListaPresencaModalOpen, setIsListaPresencaModalOpen] = useState(false);
     const [idCopiado, setIdCopiado] = useState(false);
-    const [isLoading, setIsLoading] = useState(false);
 
     // user pode ainda ser null no primeiro render (enquanto o AuthContext valida a sessão),
     // então usar optional chaining aqui evita quebrar a página nesse instante.
@@ -52,23 +49,6 @@ export default function AulaDetalhes() {
     if (user?.id === aula?.professor.id) {
         podeGerenciar = true;
     }
-
-    const fetchAula = async () => {
-        if (!id) return;
-        try {
-            setLoading(true);
-            const response = await api.get(`/aulas/${id}`);
-            setAula(response.data);
-        } catch (err: any) {
-            setError(err.response?.data?.message || 'Erro ao carregar detalhes da aula.');
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        fetchAula();
-    }, [id]);
 
     const copiarId = () => {
         if (!aula) return;
@@ -102,18 +82,14 @@ export default function AulaDetalhes() {
     }
 
     const handleCancelarAula = async () => {
-        setIsLoading(true);
-        setError(null);
-        if (!confirm("Cancelar a aula é uma ação irreversível, tem certeza?")) return;
+        if (!id) return;
+        if (!confirm('Cancelar a aula é uma ação irreversível, tem certeza?')) return;
         try {
-            await api.patch(`/aulas/${id}`, { status: 'CANCELADA' });
-            fetchAula();
-        } catch (err: any) {
-            setError(err.response?.data?.message || 'Erro ao cancelar aula.');
-        } finally {
-            setIsLoading(false);
+            await cancelarAula(id);
+        } catch {
+            // Erro já exposto via cancelError do hook useAulas
         }
-    }
+    };
 
     const corStatus = STATUS_COR[aula.status] || STATUS_COR.AGENDADA;
     const dataObj = new Date(aula.dataHora);
@@ -166,8 +142,8 @@ export default function AulaDetalhes() {
                             <div className="flex items-center gap-3 w-full sm:w-auto">
                                 <button
                                     onClick={handleCancelarAula}
-                                    disabled={isLoading}
-                                    className="cursor-pointer sm:flex-none flex items-center justify-center text-white transition-all font-semibold bg-red-600 hover:bg-red-800 px-4 py-2 rounded-lg text-sm shadow-sm"
+                                    disabled={isCanceling}
+                                    className="cursor-pointer sm:flex-none flex items-center justify-center text-white transition-all font-semibold bg-red-600 hover:bg-red-800 px-4 py-2 rounded-lg text-sm shadow-sm disabled:opacity-70 disabled:cursor-wait"
                                 >
                                     <LuCalendarX2 className="mr-2" /> Cancelar Aula
                                 </button>
@@ -213,6 +189,15 @@ export default function AulaDetalhes() {
             </div>
 
             {/* Faixa única de informações — labels em text-gray-400 (classe padrão, sempre confiável) */}
+            {cancelError && (
+                <div
+                    role="alert"
+                    className="mt-4 bg-red-50 text-red-700 p-4 rounded-xl border border-red-200 font-medium text-sm shadow-sm"
+                >
+                    {cancelError}
+                </div>
+            )}
+
             <div className="flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x divide-gray-200 mt-6 rounded-2xl bg-white shadow-sm overflow-hidden">
                 <div className="flex items-center gap-3 p-5 flex-1">
                     <FiCalendar className="w-5 h-5 text-brand-purple shrink-0" />
@@ -262,8 +247,6 @@ export default function AulaDetalhes() {
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 aula={aula}
-                dataInicial={new Date(aula.dataHora)}
-                onAulaUpdated={fetchAula}
             />
 
             <ModalQrCode
