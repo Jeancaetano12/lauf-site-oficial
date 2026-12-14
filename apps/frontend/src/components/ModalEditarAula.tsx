@@ -1,73 +1,61 @@
-import React, { useState, useEffect } from 'react';
-import { useAulas, type UpdateAulaDTO } from '../hooks/useAulas';
+import { type FormEvent, useState } from 'react';
+import { AiOutlineSchedule } from 'react-icons/ai';
 import { useAuth } from '../context/AuthContext';
-import { AiOutlineSchedule } from "react-icons/ai";
-
+import { useAulas, type Aula, type UpdateAulaDTO } from '../hooks/useAulas';
 
 interface ModalEditarAulaProps {
     isOpen: boolean;
     onClose: () => void;
-    aula: UpdateAulaDTO;
-    dataInicial: Date;
+    aula: Aula;
     onAulaUpdated?: () => void;
 }
 
-export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, onAulaUpdated }: ModalEditarAulaProps) {
-    const { user } = useAuth();
-    const { updateAula, isUpdating, error, professores, fetchProfessores } = useAulas();
+interface ModalEditarAulaContentProps {
+    onClose: () => void;
+    aula: Aula;
+    onAulaUpdated?: () => void;
+}
 
+function formatDateInput(date: Date): string {
+    const ano = date.getFullYear();
+    const mes = String(date.getMonth() + 1).padStart(2, '0');
+    const dia = String(date.getDate()).padStart(2, '0');
+    return `${ano}-${mes}-${dia}`;
+}
+
+function formatTimeInput(date: Date): string {
+    const horas = String(date.getHours()).padStart(2, '0');
+    const minutos = String(date.getMinutes()).padStart(2, '0');
+    return `${horas}:${minutos}`;
+}
+
+function ModalEditarAulaContent({ onClose, aula, onAulaUpdated }: ModalEditarAulaContentProps) {
+    const { user } = useAuth();
     const isCoordenador = user?.cargo === 'COORDENADOR';
     const isProfessor = user?.cargo === 'PROFESSOR';
 
-    const [titulo, setTitulo] = useState('');
-    const [local, setLocal] = useState('');
-    const [descricao, setDescricao] = useState('');
-    const [data, setData] = useState('');
-    const [hora, setHora] = useState('');
-    const [professorId, setProfessorId] = useState('');
+    const { updateAula, isUpdating, error, professores } = useAulas({
+        enableProfessores: isCoordenador,
+    });
 
-    useEffect(() => {
-        if (isOpen) {
-            let targetDate = dataInicial;
-            if ((aula as any).dataHora) {
-                targetDate = new Date((aula as any).dataHora);
-            }
+    const [titulo, setTitulo] = useState(aula.titulo || '');
+    const [local, setLocal] = useState(aula.local || '');
+    const [descricao, setDescricao] = useState(aula.descricao || '');
+    const [data, setData] = useState(() => formatDateInput(new Date(aula.dataHora)));
+    const [hora, setHora] = useState(() => formatTimeInput(new Date(aula.dataHora)));
+    const [professorId, setProfessorId] = useState(
+        () => aula.professor.id || (isProfessor ? (user?.id ?? '') : ''),
+    );
 
-            // Formatar data para yyyy-MM-dd
-            const ano = targetDate.getFullYear();
-            const mes = String(targetDate.getMonth() + 1).padStart(2, '0');
-            const dia = String(targetDate.getDate()).padStart(2, '0');
-            setData(`${ano}-${mes}-${dia}`);
-
-            // Preencher com a hora existente da aula ou o horário de dataInicial
-            const horas = String(targetDate.getHours()).padStart(2, '0');
-            const minutos = String(targetDate.getMinutes()).padStart(2, '0');
-            setHora(`${horas}:${minutos}`);
-
-            setTitulo(aula.titulo || '');
-            setLocal(aula.local || '');
-            setDescricao(aula.descricao || '');
-            
-            const profId = (aula as any).professor?.id || aula.professorId || (isProfessor ? user?.id : '');
-            setProfessorId(profId);
-
-            if (isCoordenador) {
-                fetchProfessores();
-            }
-        }
-    }, [isOpen, aula, dataInicial, isProfessor, isCoordenador, user?.id, fetchProfessores]);
-
-    if (!isOpen) return null;
-
-    const handleSubmit = async (e: React.FormEvent) => {
+    const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
-        
+
         if (!titulo.trim() || !local.trim()) {
             return; // Bloqueia submissão se forem apenas espaços vazios
         }
 
         // Montar a string ISO "YYYY-MM-DDTHH:mm:00" e então new Date()
-        // O Date assume o timezone local, e o toISOString converte para UTC 
+        // O Date assume o timezone local, e o toISOString converte para UTC
         // compatível com o Prisma e o DTO
         const dateString = `${data}T${hora}:00`;
         const dateObj = new Date(dateString);
@@ -79,14 +67,14 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
             descricao,
             dataHora: dateObj.toISOString(),
             status: 'AGENDADA',
-            professorId: professorId,
+            professorId,
         };
 
         try {
             await updateAula(aula.id, dto);
             onAulaUpdated?.();
             onClose();
-        } catch (err) {
+        } catch {
             // Erro já tratado no hook, apenas evita o fechamento
         }
     };
@@ -107,8 +95,11 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
 
                 <form onSubmit={handleSubmit} className="flex flex-col gap-4">
                     <div>
-                        <label className="block text-sm font-medium text-black mb-1">Título da Aula <span className='text-xs text-gray-500'>{titulo.length}/30</span></label>
+                        <label htmlFor="editar-titulo" className="block text-sm font-medium text-black mb-1">
+                            Título da Aula <span className="text-xs text-gray-500">{titulo.length}/30</span>
+                        </label>
                         <input
+                            id="editar-titulo"
                             type="text"
                             value={titulo}
                             onChange={(e) => setTitulo(e.target.value)}
@@ -120,8 +111,11 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-black mb-1">Local <span className='text-xs text-gray-500'>{local.length}/50</span></label>
+                        <label htmlFor="editar-local" className="block text-sm font-medium text-black mb-1">
+                            Local <span className="text-xs text-gray-500">{local.length}/50</span>
+                        </label>
                         <input
+                            id="editar-local"
                             type="text"
                             value={local}
                             onChange={(e) => setLocal(e.target.value)}
@@ -133,8 +127,11 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
                     </div>
 
                     <div>
-                        <label className='block text-sm font-medium text-black mb-1'>Descrição <span className='text-xs text-gray-500'>{descricao.length}/140</span></label>
+                        <label htmlFor="editar-descricao" className="block text-sm font-medium text-black mb-1">
+                            Descrição <span className="text-xs text-gray-500">{descricao.length}/140</span>
+                        </label>
                         <textarea
+                            id="editar-descricao"
                             value={descricao}
                             onChange={(e) => setDescricao(e.target.value)}
                             className="w-full p-2 border text-black border-gray-300 rounded-md focus:ring-brand-purple focus:border-brand-purple outline-none"
@@ -144,8 +141,9 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
                     </div>
                     <div className="flex gap-4">
                         <div className="flex-1">
-                            <label className="block text-sm font-medium text-black mb-1">Data</label>
+                            <label htmlFor="editar-data" className="block text-sm font-medium text-black mb-1">Data</label>
                             <input
+                                id="editar-data"
                                 type="date"
                                 value={data}
                                 onChange={(e) => setData(e.target.value)}
@@ -154,8 +152,9 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
                             />
                         </div>
                         <div className="flex-1">
-                            <label className="block text-sm font-medium text-black mb-1">Horário</label>
+                            <label htmlFor="editar-hora" className="block text-sm font-medium text-black mb-1">Horário</label>
                             <input
+                                id="editar-hora"
                                 type="time"
                                 value={hora}
                                 onChange={(e) => setHora(e.target.value)}
@@ -167,8 +166,9 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
 
                     {isCoordenador && (
                         <div>
-                            <label className="block text-sm font-medium text-black mb-1">Professor</label>
+                            <label htmlFor="editar-professor" className="block text-sm font-medium text-black mb-1">Professor</label>
                             <select
+                                id="editar-professor"
                                 value={professorId}
                                 onChange={(e) => setProfessorId(e.target.value)}
                                 className="w-full p-2 border text-black border-gray-300 rounded-md focus:ring-brand-purple focus:border-brand-purple outline-none bg-white"
@@ -202,5 +202,18 @@ export default function ModalEditarAula({ isOpen, onClose, aula, dataInicial, on
                 </form>
             </div>
         </div>
+    );
+}
+
+export default function ModalEditarAula({ isOpen, onClose, aula, onAulaUpdated }: ModalEditarAulaProps) {
+    if (!isOpen) return null;
+
+    return (
+        <ModalEditarAulaContent
+            key={`${aula.id}-${aula.dataHora}-${aula.titulo}-${aula.local}-${aula.professor.id}`}
+            onClose={onClose}
+            aula={aula}
+            onAulaUpdated={onAulaUpdated}
+        />
     );
 }

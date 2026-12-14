@@ -5,7 +5,7 @@ import Calendario from "../components/Calendario";
 import { FiRefreshCw } from "react-icons/fi";
 
 export default function Aulas() {
-    const { aulas, isLoading, error, refetch } = useAulas();
+    const { aulas, isLoading, isFetching, error, refetch } = useAulas();
 
     return (
         <div className="flex flex-col w-full h-full space-y-6">
@@ -14,11 +14,11 @@ export default function Aulas() {
                 <div className="flex gap-3">
                     <button
                         onClick={() => refetch()}
-                        disabled={isLoading}
+                        disabled={isFetching}
                         className="flex items-center gap-2 px-4 py-2 bg-brand-purple hover:bg-brand-purple-hover text-brand-white font-medium rounded-lg transition-colors border border-brand-purple disabled:opacity-70 disabled:cursor-wait"
                         title="Atualizar aulas"
                     >
-                        <FiRefreshCw className={`text-lg ${isLoading ? 'animate-spin' : ''}`} />
+                        <FiRefreshCw className={`text-lg ${isFetching ? 'animate-spin' : ''}`} />
                         <span className="hidden sm:inline">Atualizar</span>
                     </button>
                     {/* Futuramente o botão de Criar Aula pode vir aqui */}
@@ -37,7 +37,7 @@ export default function Aulas() {
                         <span className="text-brand-gray-text font-medium animate-pulse">Carregando calendário...</span>
                     </div>
                 ) : (
-                    <Calendario aulas={aulas} onAulasUpdated={refetch} />
+                    <Calendario aulas={aulas} />
                 )}
             </div>
         </div>
