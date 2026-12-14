@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
-import { api } from "../services/api";
+import { api, setSessionExpiredCallback } from "../services/api";
 
 export interface DecodedToken {
     sub: string;
@@ -34,9 +34,9 @@ interface AuthContextData {
     isLoading: boolean;
     login: (matricula: string, senha: string) => Promise<void>;
     logout: () => void;
-    concluirCadastro: (data: ConcluirCadastroData) => Promise<any>;
-    solicitarRecuperacaoSenha: (data: SolicitarRecuperacaoSenhaData) => Promise<any>;
-    redefinirSenha: (data: RedefinirSenhaData) => Promise<any>;
+    concluirCadastro: (data: ConcluirCadastroData) => Promise<unknown>;
+    solicitarRecuperacaoSenha: (data: SolicitarRecuperacaoSenhaData) => Promise<unknown>;
+    redefinirSenha: (data: RedefinirSenhaData) => Promise<unknown>;
 }
 
 const AuthContext = createContext<AuthContextData>({} as AuthContextData);
@@ -70,6 +70,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         checkSession();
     }, []);
 
+    useEffect(() => {
+        return setSessionExpiredCallback(() => {
+            setUser(null);
+        });
+    }, []);
+
     async function login(matricula: string, senha: string) {
         setIsLoading(true);
         try {
@@ -95,11 +101,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
             // Chama a rota de logout que irá limpar os cookies
             await api.post("/auth/logout");
-
-            setUser(null);
-            window.location.href = "/login";
         } catch (error) {
-            console.error("Falha no logout", error)
+            console.error("Falha no logout", error);
+        } finally {
+            setUser(null);
         }
     }
 
