@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { useAulas, type CriarAulaDTO } from '../hooks/useAulas';
+import { type FormEvent, useState } from 'react';
+import { AiOutlineSchedule } from 'react-icons/ai';
 import { useAuth } from '../context/AuthContext';
-import { AiOutlineSchedule } from "react-icons/ai";
-
+import { useAulas, type CriarAulaDTO } from '../hooks/useAulas';
 
 interface ModalAgendarAulaProps {
     isOpen: boolean;
@@ -11,45 +10,36 @@ interface ModalAgendarAulaProps {
     onSuccess?: () => void;
 }
 
-export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSuccess }: ModalAgendarAulaProps) {
-    const { user } = useAuth();
-    const { criarAula, isCreating, error, professores, fetchProfessores } = useAulas();
+interface ModalAgendarAulaContentProps {
+    onClose: () => void;
+    dataInicial: Date;
+    onSuccess?: () => void;
+}
 
+function formatDateInput(date: Date): string {
+    const ano = date.getFullYear();
+    const mes = String(date.getMonth() + 1).padStart(2, '0');
+    const dia = String(date.getDate()).padStart(2, '0');
+    return `${ano}-${mes}-${dia}`;
+}
+
+function ModalAgendarAulaContent({ onClose, dataInicial, onSuccess }: ModalAgendarAulaContentProps) {
+    const { user } = useAuth();
     const isCoordenador = user?.cargo === 'COORDENADOR';
     const isProfessor = user?.cargo === 'PROFESSOR';
+
+    const { criarAula, isCreating, error, professores } = useAulas({
+        enableProfessores: isCoordenador,
+    });
 
     const [titulo, setTitulo] = useState('');
     const [local, setLocal] = useState('');
     const [descricao, setDescricao] = useState('');
-    const [data, setData] = useState('');
-    const [hora, setHora] = useState('');
-    const [professorId, setProfessorId] = useState('');
+    const [data, setData] = useState(() => formatDateInput(dataInicial));
+    const [hora, setHora] = useState('08:00');
+    const [professorId, setProfessorId] = useState(() => (isProfessor && user?.id ? user.id : ''));
 
-    useEffect(() => {
-        if (isOpen) {
-            // Formatar data para yyyy-MM-dd
-            const ano = dataInicial.getFullYear();
-            const mes = String(dataInicial.getMonth() + 1).padStart(2, '0');
-            const dia = String(dataInicial.getDate()).padStart(2, '0');
-            setData(`${ano}-${mes}-${dia}`);
-
-            // Preencher com hora atual ou vazio, vamos deixar 08:00 como padrão
-            setHora('08:00');
-
-            setTitulo('');
-            setLocal('');
-            setDescricao('');
-            setProfessorId(isProfessor ? user.id : '');
-
-            if (isCoordenador) {
-                fetchProfessores();
-            }
-        }
-    }, [isOpen, dataInicial, isProfessor, isCoordenador, user?.id, fetchProfessores]);
-
-    if (!isOpen) return null;
-
-    const handleSubmit = async (e: React.FormEvent) => {
+    const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
 
         if (!titulo || !local || !data || !hora || !professorId) {
@@ -58,7 +48,7 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
         }
 
         // Montar a string ISO "YYYY-MM-DDTHH:mm:00" e então new Date()
-        // O Date assume o timezone local, e o toISOString converte para UTC 
+        // O Date assume o timezone local, e o toISOString converte para UTC
         // compatível com o Prisma e o DTO
         const dateString = `${data}T${hora}:00`;
         const dateObj = new Date(dateString);
@@ -69,14 +59,14 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
             descricao,
             dataHora: dateObj.toISOString(),
             status: 'AGENDADA',
-            professorId
+            professorId,
         };
 
         try {
             await criarAula(dto);
             onSuccess?.();
             onClose();
-        } catch (err) {
+        } catch {
             // Erro já tratado no hook, apenas evita o fechamento
         }
     };
@@ -97,8 +87,11 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
 
                 <form onSubmit={handleSubmit} className="flex flex-col gap-4">
                     <div>
-                        <label className="block text-sm font-medium text-black mb-1">Título da Aula * <span className='text-xs text-gray-500'>{titulo.length}/30</span></label>
+                        <label htmlFor="agendar-titulo" className="block text-sm font-medium text-black mb-1">
+                            Título da Aula * <span className="text-xs text-gray-500">{titulo.length}/30</span>
+                        </label>
                         <input
+                            id="agendar-titulo"
                             type="text"
                             value={titulo}
                             onChange={(e) => setTitulo(e.target.value)}
@@ -110,8 +103,11 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-black mb-1">Local * <span className='text-xs text-gray-500'>{local.length}/50</span></label>
+                        <label htmlFor="agendar-local" className="block text-sm font-medium text-black mb-1">
+                            Local * <span className="text-xs text-gray-500">{local.length}/50</span>
+                        </label>
                         <input
+                            id="agendar-local"
                             type="text"
                             value={local}
                             onChange={(e) => setLocal(e.target.value)}
@@ -123,8 +119,11 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
                     </div>
 
                     <div>
-                        <label className='block text-sm font-medium text-black mb-1'>Descrição <span className='text-xs text-gray-500'>{descricao.length}/140</span></label>
+                        <label htmlFor="agendar-descricao" className="block text-sm font-medium text-black mb-1">
+                            Descrição <span className="text-xs text-gray-500">{descricao.length}/140</span>
+                        </label>
                         <textarea
+                            id="agendar-descricao"
                             value={descricao}
                             onChange={(e) => setDescricao(e.target.value)}
                             className="w-full p-2 border text-black border-gray-300 rounded-md focus:ring-brand-purple focus:border-brand-purple outline-none"
@@ -134,8 +133,9 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
                     </div>
                     <div className="flex gap-4">
                         <div className="flex-1">
-                            <label className="block text-sm font-medium text-black mb-1">Data *</label>
+                            <label htmlFor="agendar-data" className="block text-sm font-medium text-black mb-1">Data *</label>
                             <input
+                                id="agendar-data"
                                 type="date"
                                 value={data}
                                 onChange={(e) => setData(e.target.value)}
@@ -144,8 +144,9 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
                             />
                         </div>
                         <div className="flex-1">
-                            <label className="block text-sm font-medium text-black mb-1">Horário *</label>
+                            <label htmlFor="agendar-hora" className="block text-sm font-medium text-black mb-1">Horário *</label>
                             <input
+                                id="agendar-hora"
                                 type="time"
                                 value={hora}
                                 onChange={(e) => setHora(e.target.value)}
@@ -157,8 +158,9 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
 
                     {isCoordenador && (
                         <div>
-                            <label className="block text-sm font-medium text-black mb-1">Professor *</label>
+                            <label htmlFor="agendar-professor" className="block text-sm font-medium text-black mb-1">Professor *</label>
                             <select
+                                id="agendar-professor"
                                 value={professorId}
                                 onChange={(e) => setProfessorId(e.target.value)}
                                 required
@@ -193,5 +195,20 @@ export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSucce
                 </form>
             </div>
         </div>
+    );
+}
+
+export default function ModalAgendarAula({ isOpen, onClose, dataInicial, onSuccess }: ModalAgendarAulaProps) {
+    const { user } = useAuth();
+
+    if (!isOpen) return null;
+
+    return (
+        <ModalAgendarAulaContent
+            key={`${dataInicial.toISOString()}-${user?.id ?? ''}`}
+            onClose={onClose}
+            dataInicial={dataInicial}
+            onSuccess={onSuccess}
+        />
     );
 }
