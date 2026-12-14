@@ -90,7 +90,7 @@ export class AuthService {
 
     if (!sessao) {
       this.logger.log(
-        `[DEBUG] Tentativa de uso de Refresh Token inválido ou revogado: ${refreshToken}`,
+        '[DEBUG] Tentativa de uso de Refresh Token inválido ou revogado.',
       );
       throw new UnauthorizedException(
         'Refresh token inválido ou sessão revogada.',
@@ -98,9 +98,7 @@ export class AuthService {
     }
 
     if (sessao.expiraEm < new Date()) {
-      this.logger.log(
-        `[DEBUG] Tentativa de uso de Refresh Token expirado: ${refreshToken}`,
-      );
+      this.logger.log('[DEBUG] Tentativa de uso de Refresh Token expirado.');
       await this.prisma.sessao.update({
         where: { id: sessao.id },
         data: { valido: false },
@@ -136,14 +134,14 @@ export class AuthService {
 
     if (!sessao) {
       this.logger.log(
-        `[DEBUG] Tentativa de validar sessão com Refresh Token inválido ou revogado: ${refreshToken}`,
+        `[DEBUG] Tentativa de validar sessão com Refresh Token inválido ou revogado.`,
       );
       throw new UnauthorizedException('Sessão inválida ou revogada.');
     }
 
     if (sessao.expiraEm < new Date()) {
       this.logger.log(
-        `[DEBUG] Tentativa de validar sessão com Refresh Token expirado: ${refreshToken}`,
+        `[DEBUG] Tentativa de validar sessão com Refresh Token expirado.`,
       );
       await this.prisma.sessao.update({
         where: { id: sessao.id },
@@ -165,7 +163,7 @@ export class AuthService {
 
     if (!solicitacao) {
       this.logger.log(
-        `[DEBUG] Usuario com o token de registro ${dto.tokenRegistro} nao foi encontrado para concluir cadastro`,
+        '[DEBUG] Tentativa de concluir cadastro com token de registro não encontrado.',
       );
       throw new NotFoundException(
         'Token de registro inválido ou não encontrado.',
@@ -177,7 +175,7 @@ export class AuthService {
       solicitacao.tokenRegistroExpiraEm < new Date()
     ) {
       this.logger.log(
-        `[DEBUG] Usuario com o token de registro ${dto.tokenRegistro} inseriu token de registro expirado`,
+        '[DEBUG] Tentativa de concluir cadastro com token de registro expirado.',
       );
       throw new BadRequestException('O token de registro expirou.');
     }
@@ -299,13 +297,11 @@ export class AuthService {
     });
     if (sessao.count === 0) {
       this.logger.warn(
-        `[WARN] Sessão ${refreshToken} não encontrada ou já encerrada`,
+        '[WARN] Sessão não encontrada ou já encerrada para fazer logout',
       );
       return { message: 'Sessão não encontrada ou já encerrada' };
     }
-    this.logger.log(
-      `[DEBUG] LogOut da sessao ${refreshToken} realizado com sucesso`,
-    );
+    this.logger.log('[DEBUG] LogOut de sessão realizado com sucesso');
     return { message: 'LogOut realizado com sucesso' };
   }
 

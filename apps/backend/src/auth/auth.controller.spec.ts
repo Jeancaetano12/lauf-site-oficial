@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Logger, UnauthorizedException } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { SolicitacoesService } from '../usuarios/solicitacoes.service';
@@ -19,40 +20,85 @@ const mockRequest = (cookies: any = {}) => {
   return { cookies } as any;
 };
 
-// Mock do AuthService
-// Como já testamos todas as lógicas no arquivo auth.service.spec.ts,
-// aqui no Controller não precisamos testar se as regras funcionam.
-// O objetivo é testar se o Controller chamou o Service corretamente!
 const mockSolicitacoesService = {
-  solicitarInscricao: jest
-    .fn()
-    .mockResolvedValue({ message: 'Sucesso', id: '123' }),
-  aprovarSolicitacao: jest.fn().mockResolvedValue({ message: 'Aprovada' }),
-  rejeitarSolicitacao: jest.fn().mockResolvedValue({ message: 'Rejeitada' }),
+  solicitarInscricao: jest.fn(),
+  aprovarSolicitacao: jest.fn(),
+  rejeitarSolicitacao: jest.fn(),
 };
 
 const mockAuthService = {
-  login: jest
-    .fn()
-    .mockResolvedValue({ accessToken: 'token', refreshToken: 'ref' }),
-  concluirCadastro: jest
-    .fn()
-    .mockResolvedValue({ message: 'Cadastro concluido' }),
-  solicitarRecuperacaoSenha: jest
-    .fn()
-    .mockResolvedValue({ message: 'Email enviado' }),
-  redefinirSenha: jest.fn().mockResolvedValue({ message: 'Senha redefinida' }),
-  logOff: jest.fn().mockResolvedValue({ message: 'Logoff realizado' }),
-  logOut: jest.fn().mockResolvedValue({ message: 'Logout realizado' }),
-  validarSessao: jest.fn().mockResolvedValue({ ok: true, usuario: {} }),
+  login: jest.fn(),
+  refreshToken: jest.fn(),
+  concluirCadastro: jest.fn(),
+  solicitarRecuperacaoSenha: jest.fn(),
+  redefinirSenha: jest.fn(),
+  logOff: jest.fn(),
+  logOut: jest.fn(),
+  validarSessao: jest.fn(),
 };
 
 describe('AuthController', () => {
   let controller: AuthController;
   let authService: typeof mockAuthService;
   let solicitacoesService: typeof mockSolicitacoesService;
+  let loggerSpies: jest.SpyInstance[];
+
+  const expectTokensNotLogged = (tokens: string[]) => {
+    const loggedMessages = loggerSpies.flatMap((spy) =>
+      spy.mock.calls.map((args) => args.map(String).join(' ')),
+    );
+
+    for (const token of tokens) {
+      for (const message of loggedMessages) {
+        expect(message).not.toContain(token);
+      }
+    }
+  };
 
   beforeEach(async () => {
+    jest.resetAllMocks();
+
+    mockSolicitacoesService.solicitarInscricao.mockResolvedValue({
+      message: 'Sucesso',
+      id: '123',
+    });
+    mockSolicitacoesService.aprovarSolicitacao.mockResolvedValue({
+      message: 'Aprovada',
+    });
+    mockSolicitacoesService.rejeitarSolicitacao.mockResolvedValue({
+      message: 'Rejeitada',
+    });
+
+    mockAuthService.login.mockResolvedValue({
+      accessToken: 'token',
+      refreshToken: 'ref',
+      usuario: { id: 'user-1' },
+    });
+    mockAuthService.refreshToken.mockResolvedValue({
+      accessToken: 'novo-token',
+      refreshToken: 'novo-ref',
+      usuario: { id: 'user-1' },
+    });
+    mockAuthService.concluirCadastro.mockResolvedValue({
+      message: 'Cadastro concluido',
+    });
+    mockAuthService.solicitarRecuperacaoSenha.mockResolvedValue({
+      message: 'Email enviado',
+    });
+    mockAuthService.redefinirSenha.mockResolvedValue({
+      message: 'Senha redefinida',
+    });
+    mockAuthService.logOff.mockResolvedValue({ message: 'Logoff realizado' });
+    mockAuthService.logOut.mockResolvedValue({ message: 'Logout realizado' });
+    mockAuthService.validarSessao.mockResolvedValue({ ok: true, usuario: {} });
+
+    loggerSpies = [
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined),
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined),
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined),
+      jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined),
+    ];
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AuthController],
       providers: [
@@ -73,7 +119,7 @@ describe('AuthController', () => {
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   it('deve chamar o metodo de solicitarInscricao do service', async () => {
@@ -89,7 +135,6 @@ describe('AuthController', () => {
 
     const resultado = await controller.solicitarInscricao(dto);
 
-    // Valida se o Controller chamou o service enviando os parametros corretos
     expect(solicitacoesService.solicitarInscricao).toHaveBeenCalledWith(dto);
     expect(resultado).toEqual({ message: 'Sucesso', id: '123' });
   });
@@ -133,8 +178,44 @@ describe('AuthController', () => {
     const resultado = await controller.login(dto, res);
 
     expect(authService.login).toHaveBeenCalledWith(dto);
-    expect(res.cookie).toHaveBeenCalledTimes(2); // accessToken e refreshToken
+    expect(res.cookie).toHaveBeenCalledTimes(2);
     expect(resultado.message).toBe('Login realizado com sucesso');
+  });
+
+  it('deve chamar refreshToken do service, atualizar cookies e não expor o token nos logs', async () => {
+    const refreshToken = 'refresh-token-controller-123';
+    const req = mockRequest({ refreshToken });
+    const res = mockResponse();
+
+    const resultado = await controller.refreshToken(req, res);
+
+    expect(authService.refreshToken).toHaveBeenCalledWith(refreshToken);
+    expect(res.cookie).toHaveBeenCalledTimes(2);
+    expect(resultado.message).toBe('Tokens atualizados com sucesso');
+    expectTokensNotLogged([refreshToken]);
+  });
+
+  it('deve rejeitar refreshToken quando o cookie nao for fornecido', async () => {
+    const req = mockRequest({});
+    const res = mockResponse();
+
+    await expect(controller.refreshToken(req, res)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(authService.refreshToken).not.toHaveBeenCalled();
+  });
+
+  it('deve chamar o metodo concluirCadastro do service sem expor tokenRegistro nos logs', async () => {
+    const dto: ConcluirCadastroDto = {
+      tokenRegistro: 'token-registro-controller-123',
+      senha: 'SenhaForte123!',
+    };
+
+    const resultado = await controller.concluirCadastro(dto);
+
+    expect(authService.concluirCadastro).toHaveBeenCalledWith(dto);
+    expect(resultado).toEqual({ message: 'Cadastro concluido' });
+    expectTokensNotLogged([dto.tokenRegistro]);
   });
 
   it('deve chamar o metodo de solicitarRecuperacaoSenha do service', async () => {
@@ -149,9 +230,9 @@ describe('AuthController', () => {
     expect(resultado).toEqual({ message: 'Email enviado' });
   });
 
-  it('deve chamar o metodo de redefinirSenha do service', async () => {
+  it('deve chamar o metodo de redefinirSenha do service sem expor tokenRecuperacaoSenha nos logs', async () => {
     const dto: RedefinirSenhaDto = {
-      tokenRecuperacaoSenha: 'token',
+      tokenRecuperacaoSenha: 'token-recuperacao-controller-123',
       novaSenha: 'novaSenha',
     };
 
@@ -162,6 +243,7 @@ describe('AuthController', () => {
       dto.novaSenha,
     );
     expect(resultado).toEqual({ message: 'Senha redefinida' });
+    expectTokensNotLogged([dto.tokenRecuperacaoSenha]);
   });
 
   it('deve chamar o metodo de logoff do service', async () => {
@@ -172,12 +254,39 @@ describe('AuthController', () => {
     expect(authService.logOff).toHaveBeenCalledWith(usuarioId);
   });
 
-  it('deve chamar o metodo validarSessao do service', async () => {
+  it('deve limpar cookies e chamar logOut quando houver refreshToken sem expor nos logs', async () => {
+    const refreshToken = 'refresh-token-logout-123';
+    const req = mockRequest({ refreshToken });
+    const res = mockResponse();
+
+    const resultado = await controller.logout(req, res);
+
+    expect(res.clearCookie).toHaveBeenCalledWith('accessToken');
+    expect(res.clearCookie).toHaveBeenCalledWith('refreshToken');
+    expect(authService.logOut).toHaveBeenCalledWith(refreshToken);
+    expect(resultado).toEqual({ message: 'Logout realizado' });
+    expectTokensNotLogged([refreshToken]);
+  });
+
+  it('deve limpar cookies e retornar mensagem local no logout quando nao houver refreshToken', async () => {
+    const req = mockRequest({});
+    const res = mockResponse();
+
+    const resultado = await controller.logout(req, res);
+
+    expect(res.clearCookie).toHaveBeenCalledWith('accessToken');
+    expect(res.clearCookie).toHaveBeenCalledWith('refreshToken');
+    expect(authService.logOut).not.toHaveBeenCalled();
+    expect(resultado).toEqual({ message: 'Logout realizado localmente' });
+  });
+
+  it('deve chamar o metodo validarSessao do service sem expor refreshToken nos logs', async () => {
     const refreshToken = 'meu-refresh-token';
     const req = mockRequest({ refreshToken });
 
     await controller.validarSessao(req);
 
     expect(authService.validarSessao).toHaveBeenCalledWith(refreshToken);
+    expectTokensNotLogged([refreshToken]);
   });
 });
