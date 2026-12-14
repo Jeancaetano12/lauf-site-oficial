@@ -104,9 +104,7 @@ export class AuthController {
   @Post('concluir-cadastro')
   @HttpCode(HttpStatus.OK)
   async concluirCadastro(@Body() dto: ConcluirCadastroDto) {
-    this.logger.log(
-      `[DEBUG] Conclusão de cadastro recebida para o tokenRegistro: ${dto.tokenRegistro}`,
-    );
+    this.logger.log('[DEBUG] Solicitação de conclusão de cadastro recebida');
     return this.authService.concluirCadastro(dto);
   }
 
@@ -124,9 +122,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60000 } })
   async redefinirSenha(@Body() dto: RedefinirSenhaDto) {
-    this.logger.log(
-      `[DEBUG] Redefinição de senha recebida com os seguintes dados: ${dto.tokenRecuperacaoSenha}`,
-    );
+    this.logger.log('[DEBUG] Solicitação de redefinição de senha recebida');
     return this.authService.redefinirSenha(
       dto.tokenRecuperacaoSenha,
       dto.novaSenha,
@@ -146,7 +142,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const refreshToken = req.cookies?.refreshToken;
-    this.logger.log(`[DEBUG] Logout recebido para uma sessao: ${refreshToken}`);
+    this.logger.log('[DEBUG] Solicitação de logout recebida');
     res.clearCookie('accessToken');
     res.clearCookie('refreshToken');
     if (refreshToken) {
