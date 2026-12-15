@@ -1,8 +1,18 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  INestApplication,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { SolicitacoesService } from '../usuarios/solicitacoes.service';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { JwtStrategy } from './strategies/jwt.strategy';
 import { RedefinirSenhaDto } from './dto/redefinir-senha.dto';
 import { SolicitarInscricaoDto } from './dto/solicitar-inscricao.dto';
 import { LoginDto } from './dto/login.dto';
@@ -246,12 +256,26 @@ describe('AuthController', () => {
     expectTokensNotLogged([dto.tokenRecuperacaoSenha]);
   });
 
-  it('deve chamar o metodo de logoff do service', async () => {
-    const usuarioId = 'user-id-123';
+  it('deve exigir JwtAuthGuard na rota logoff', () => {
+    const guards = Reflect.getMetadata(
+      '__guards__',
+      AuthController.prototype.logoff,
+    );
 
-    await controller.logoff(usuarioId);
+    expect(guards).toBeDefined();
+    expect(guards).toContain(JwtAuthGuard);
+  });
 
-    expect(authService.logOff).toHaveBeenCalledWith(usuarioId);
+  it('deve chamar o metodo de logoff do service com user.id e limpar cookies', async () => {
+    const user = { id: 'user-id-123' };
+    const res = mockResponse();
+
+    const resultado = await controller.logoff(user, res);
+
+    expect(authService.logOff).toHaveBeenCalledWith(user.id);
+    expect(res.clearCookie).toHaveBeenCalledWith('accessToken');
+    expect(res.clearCookie).toHaveBeenCalledWith('refreshToken');
+    expect(resultado).toEqual({ message: 'Logoff realizado' });
   });
 
   it('deve limpar cookies e chamar logOut quando houver refreshToken sem expor nos logs', async () => {
@@ -288,5 +312,101 @@ describe('AuthController', () => {
 
     expect(authService.validarSessao).toHaveBeenCalledWith(refreshToken);
     expectTokensNotLogged([refreshToken]);
+  });
+});
+
+describe('AuthController (HTTP - POST /auth/logoff)', () => {
+  const testSecret = 'test-jwt-secret-para-logoff';
+  let app: INestApplication;
+  let jwtService: JwtService;
+  let originalJwtSecret: string | undefined;
+
+  beforeAll(async () => {
+    originalJwtSecret = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = testSecret;
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [
+        PassportModule,
+        JwtModule.register({
+          secret: testSecret,
+          signOptions: { expiresIn: '15m' },
+        }),
+      ],
+      controllers: [AuthController],
+      providers: [
+        JwtStrategy,
+        {
+          provide: AuthService,
+          useValue: mockAuthService,
+        },
+        {
+          provide: SolicitacoesService,
+          useValue: mockSolicitacoesService,
+        },
+      ],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.use(cookieParser());
+    await app.init();
+
+    jwtService = moduleFixture.get(JwtService);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    mockAuthService.logOff.mockResolvedValue({ message: 'Logoff realizado' });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    if (originalJwtSecret === undefined) {
+      delete process.env.JWT_SECRET;
+    } else {
+      process.env.JWT_SECRET = originalJwtSecret;
+    }
+  });
+
+  it('deve retornar 401 Unauthorized sem cookie JWT valido mesmo com usuarioId no body', async () => {
+    await request(app.getHttpServer())
+      .post('/auth/logoff')
+      .send({ usuarioId: 'vitima-id-999' })
+      .expect(401);
+
+    expect(mockAuthService.logOff).not.toHaveBeenCalled();
+  });
+
+  it('deve autenticar via cookie JWT, ignorar usuarioId do body e limpar cookies', async () => {
+    const token = jwtService.sign({
+      sub: 'usuario-jwt-123',
+      nome: 'Aluno Teste',
+      matricula: '25047381',
+      cargo: 'ALUNO',
+    });
+
+    const response = await request(app.getHttpServer())
+      .post('/auth/logoff')
+      .set('Cookie', [`accessToken=${token}`])
+      .send({ usuarioId: 'vitima-id-999' })
+      .expect(200);
+
+    expect(mockAuthService.logOff).toHaveBeenCalledWith('usuario-jwt-123');
+    expect(mockAuthService.logOff).not.toHaveBeenCalledWith('vitima-id-999');
+    expect(response.body).toEqual({ message: 'Logoff realizado' });
+
+    const setCookies = response.headers['set-cookie'] as unknown as string[];
+    expect(setCookies).toBeDefined();
+    expect(
+      setCookies.some((cookie) => cookie.startsWith('accessToken=;')),
+    ).toBe(true);
+    expect(
+      setCookies.some((cookie) => cookie.startsWith('refreshToken=;')),
+    ).toBe(true);
   });
 });

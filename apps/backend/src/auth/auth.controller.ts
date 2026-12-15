@@ -130,12 +130,17 @@ export class AuthController {
   }
 
   @Post('logoff')
+  @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  async logoff(@Body('usuarioId') usuarioId: string) {
-    this.logger.log(
-      `[DEBUG] Logoff recebido com os seguintes dados: ${usuarioId}`,
-    );
-    return this.authService.logOff(usuarioId);
+  async logoff(
+    @CurrentUser() user: { id: string },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.logger.log(`[DEBUG] Logoff recebido para o usuário: ${user.id}`);
+    const resultado = await this.authService.logOff(user.id);
+    res.clearCookie('accessToken');
+    res.clearCookie('refreshToken');
+    return resultado;
   }
 
   @Post('logout')
