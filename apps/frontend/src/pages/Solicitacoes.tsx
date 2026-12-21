@@ -1,6 +1,4 @@
-"use client";
-
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
     FiInbox,
     FiMail,
@@ -14,7 +12,11 @@ import {
     FiChevronLeft,
     FiChevronRight,
 } from 'react-icons/fi';
-import { useSolicitacoes, type SolicitacaoInscricao } from '../hooks/useSolicitacoes';
+import {
+    useSolicitacoes,
+    type SolicitacaoInscricao,
+    type StatusSolicitacao,
+} from '../hooks/useSolicitacoes';
 import { useNavigate } from 'react-router-dom';
 
 const STATUS_COR = {
@@ -23,7 +25,7 @@ const STATUS_COR = {
     REJEITADA: { ponto: '#f87171', texto: '#000000', fundo: 'rgba(248, 113, 113, 0.18)', borda: 'rgba(248, 113, 113, 0.45)' },
 };
 
-const FILTROS: { label: string; valor?: 'PENDENTE' | 'APROVADA' | 'REJEITADA' }[] = [
+const FILTROS: { label: string; valor?: StatusSolicitacao }[] = [
     { label: 'Pendentes', valor: 'PENDENTE' },
     { label: 'Aprovadas', valor: 'APROVADA' },
     { label: 'Rejeitadas', valor: 'REJEITADA' },
@@ -31,23 +33,35 @@ const FILTROS: { label: string; valor?: 'PENDENTE' | 'APROVADA' | 'REJEITADA' }[
 ];
 
 export default function Solicitacoes() {
-    const { solicitacoes, meta, isLoading, error, buscarSolicitacoes, aprovarSolicitacao, reprovarSolicitacao } = useSolicitacoes();
-    const [filtroAtivo, setFiltroAtivo] = useState<'PENDENTE' | 'APROVADA' | 'REJEITADA' | undefined>('PENDENTE');
+    const [filtroAtivo, setFiltroAtivo] = useState<StatusSolicitacao | undefined>('PENDENTE');
     const [pagina, setPagina] = useState(1);
+    const {
+        solicitacoes,
+        meta,
+        isLoading,
+        error,
+        isMutating,
+        actionError,
+        resetActionError,
+        aprovarSolicitacao,
+        reprovarSolicitacao,
+    } = useSolicitacoes({ status: filtroAtivo, page: pagina, limit: 10 });
     const navigate = useNavigate();
 
-    useEffect(() => {
-        buscarSolicitacoes(filtroAtivo, pagina);
-    }, [filtroAtivo, pagina, buscarSolicitacoes]);
-
     const handleAprovar = async (id: string) => {
-        await aprovarSolicitacao(id);
-        await buscarSolicitacoes(filtroAtivo, pagina);
+        try {
+            await aprovarSolicitacao(id);
+        } catch {
+            // Erro de mutação exposto pelo hook via actionError
+        }
     };
 
     const handleReprovar = async (id: string) => {
-        await reprovarSolicitacao(id);
-        await buscarSolicitacoes(filtroAtivo, pagina);
+        try {
+            await reprovarSolicitacao(id);
+        } catch {
+            // Erro de mutação exposto pelo hook via actionError
+        }
     };
 
     const formatarData = (iso: string) => {
@@ -77,6 +91,7 @@ export default function Solicitacoes() {
                                 <button
                                     key={filtro.label}
                                     onClick={() => {
+                                        resetActionError();
                                         setPagina(1);
                                         setFiltroAtivo(filtro.valor);
                                     }}
@@ -102,8 +117,21 @@ export default function Solicitacoes() {
 
             {/* Estado de erro */}
             {!isLoading && error && (
-                <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-medium text-center shadow-sm">
+                <div
+                    role="alert"
+                    className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-medium text-center shadow-sm"
+                >
                     {error}
+                </div>
+            )}
+
+            {/* Erro de moderação (aprovar/rejeitar) preservando a listagem */}
+            {!isLoading && actionError && (
+                <div
+                    role="alert"
+                    className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-medium text-center shadow-sm mb-4"
+                >
+                    {actionError}
                 </div>
             )}
 
@@ -179,7 +207,7 @@ export default function Solicitacoes() {
                                         </button>
                                         <button
                                             onClick={() => { handleAprovar(solicitante.id) }}
-                                            disabled={isLoading}
+                                            disabled={isLoading || isMutating}
                                             title="Aceitar solicitação"
                                             className="cursor-pointer flex items-center justify-center gap-2 text-white bg-emerald-600 hover:bg-emerald-700 transition-all font-semibold px-4 py-2 rounded-lg text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
@@ -187,7 +215,7 @@ export default function Solicitacoes() {
                                         </button>
                                         <button
                                             onClick={() => { handleReprovar(solicitante.id) }}
-                                            disabled={isLoading}
+                                            disabled={isLoading || isMutating}
                                             title="Recusar solicitação"
                                             className="cursor-pointer flex items-center justify-center gap-2 text-white bg-red-500 hover:bg-red-600 transition-all font-semibold px-4 py-2 rounded-lg text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
@@ -217,7 +245,10 @@ export default function Solicitacoes() {
             {!isLoading && !error && meta && meta.totalPages > 1 && (
                 <div className="flex items-center justify-center gap-4 mt-8">
                     <button
-                        onClick={() => setPagina((paginaAtual) => Math.max(1, paginaAtual - 1))}
+                        onClick={() => {
+                            resetActionError();
+                            setPagina((paginaAtual) => Math.max(1, paginaAtual - 1));
+                        }}
                         disabled={meta.page <= 1}
                         className="cursor-pointer flex items-center gap-1.5 text-sm font-semibold text-brand-text bg-white hover:bg-brand-gray-light disabled:opacity-40 disabled:cursor-not-allowed px-4 py-2 rounded-lg shadow-sm transition-all"
                     >
@@ -227,7 +258,10 @@ export default function Solicitacoes() {
                         Página {meta.page} de {meta.totalPages}
                     </span>
                     <button
-                        onClick={() => setPagina((paginaAtual) => Math.min(meta.totalPages, paginaAtual + 1))}
+                        onClick={() => {
+                            resetActionError();
+                            setPagina((paginaAtual) => Math.min(meta.totalPages, paginaAtual + 1));
+                        }}
                         disabled={meta.page >= meta.totalPages}
                         className="cursor-pointer flex items-center gap-1.5 text-sm font-semibold text-brand-text bg-white hover:bg-brand-gray-light disabled:opacity-40 disabled:cursor-not-allowed px-4 py-2 rounded-lg shadow-sm transition-all"
                     >

@@ -1,7 +1,6 @@
-import { useEffect, useState, useCallback } from "react";
+import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { api } from "../services/api";
-import { useSolicitacoes, type SolicitacaoInscricao } from "../hooks/useSolicitacoes";
+import { useSolicitacaoDetalhes } from "../hooks/useSolicitacoes";
 import {
     FiArrowLeft,
     FiUser,
@@ -29,47 +28,60 @@ const formatarData = (iso: string) => {
 };
 
 export default function SolicitacaoDetalhes() {
-    const { aprovarSolicitacao, reprovarSolicitacao, isLoading } = useSolicitacoes();
     const { id } = useParams<{ id: string }>();
+    const {
+        solicitacao,
+        isLoading,
+        error,
+        isMutating,
+        actionError,
+        aprovarSolicitacao,
+        reprovarSolicitacao,
+    } = useSolicitacaoDetalhes(id);
     const navigate = useNavigate();
-    const [loading, setLoading] = useState(true);
-    const [solicitacao, setSolicitacao] = useState<SolicitacaoInscricao | null>(null);
     const [idCopiado, setIdCopiado] = useState(false);
-
-    const fetchSolicitacaoDetalhes = useCallback(async () => {
-        if (!id) return;
-        try {
-            const response = await api.get(`/usuarios/solicitacoes/${id}`);
-            setSolicitacao(response.data);
-        } catch (err: unknown) {
-            console.error('Error buscando solicitacao:', err);
-        } finally {
-            setLoading(false);
-        }
-    }, [id]);
 
     const handleAprovar = async () => {
         if (!solicitacao) return;
-        await aprovarSolicitacao(solicitacao.id);
-        setSolicitacao(prev => prev ? { ...prev, status: 'APROVADA' } : prev);
-        await fetchSolicitacaoDetalhes();
+        try {
+            await aprovarSolicitacao(solicitacao.id);
+        } catch {
+            // Erro de mutação exposto pelo hook via actionError
+        }
     };
 
     const handleRejeitar = async () => {
         if (!solicitacao) return;
-        await reprovarSolicitacao(solicitacao.id);
-        setSolicitacao(prev => prev ? { ...prev, status: 'REJEITADA' } : prev);
-        await fetchSolicitacaoDetalhes();
+        try {
+            await reprovarSolicitacao(solicitacao.id);
+        } catch {
+            // Erro de mutação exposto pelo hook via actionError
+        }
     };
 
-    useEffect(() => {
-        fetchSolicitacaoDetalhes();
-    }, [fetchSolicitacaoDetalhes]);
-
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex justify-center items-center h-full w-full min-h-[50vh]">
                 <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-brand-purple"></div>
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div className="p-6 max-w-4xl mx-auto flex flex-col items-center justify-center text-center space-y-4 min-h-[50vh]">
+                <div
+                    role="alert"
+                    className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-medium text-lg shadow-sm w-full max-w-md"
+                >
+                    {error}
+                </div>
+                <button
+                    onClick={() => navigate('/solicitacoes')}
+                    className="flex items-center text-brand-purple hover:text-brand-purple-hover transition-colors font-medium mt-4 bg-brand-purple/10 px-6 py-2 rounded-lg"
+                >
+                    <FiArrowLeft className="mr-2" /> Voltar para Solicitações
+                </button>
             </div>
         );
     }
@@ -144,14 +156,14 @@ export default function SolicitacaoDetalhes() {
                             <div className="flex items-center gap-3 w-full sm:w-auto">
                                 <button
                                     onClick={handleAprovar}
-                                    disabled={loading || isLoading}
+                                    disabled={isLoading || isMutating}
                                     className="cursor-pointer flex-1 sm:flex-none flex items-center justify-center text-white transition-all font-semibold bg-emerald-500/90 hover:bg-emerald-600 px-4 py-2 rounded-lg text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <FiCheck className="mr-2" /> Aprovar
                                 </button>
                                 <button
                                     onClick={handleRejeitar}
-                                    disabled={loading || isLoading}
+                                    disabled={isLoading || isMutating}
                                     className="cursor-pointer sm:flex-none flex items-center justify-center text-white transition-all font-semibold bg-red-600 hover:bg-red-800 px-4 py-2 rounded-lg text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <FiX className="mr-2" /> Rejeitar
@@ -161,6 +173,15 @@ export default function SolicitacaoDetalhes() {
                     </div>
                 </div>
             </div>
+
+            {actionError && (
+                <div
+                    role="alert"
+                    className="mt-6 bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-medium text-center shadow-sm"
+                >
+                    {actionError}
+                </div>
+            )}
 
             {/* Informações — dois cards claros lado a lado, mesmo padrão de fundo branco/texto escuro de AulaDetalhes */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">

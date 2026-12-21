@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { FaArrowLeft, FaUser, FaEnvelope, FaIdCard, FaPhone, FaGraduationCap, FaCheckCircle, FaExclamationTriangle } from "react-icons/fa";
-import { useSolicitacoes } from "../hooks/useSolicitacoes";
+import { useSolicitarInscricao } from "../hooks/useSolicitacoes";
 
 export default function SolicitarInscricao() {
-  const { solicitarInscricao } = useSolicitacoes();
+  const { solicitarInscricao, isPending } = useSolicitarInscricao();
   const navigate = useNavigate();
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
@@ -13,7 +13,6 @@ export default function SolicitarInscricao() {
   const [curso, setCurso] = useState("");
   const [cargo, setCargo] = useState("");
   const [genero, setGenero] = useState("");
-  const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error" | null;
     message: string;
@@ -22,7 +21,6 @@ export default function SolicitarInscricao() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setFeedback({ type: null, message: "" });
     try {
       const response = await solicitarInscricao({
@@ -38,21 +36,19 @@ export default function SolicitarInscricao() {
         type: "success",
         message: response?.message || "Sua solicitação de inscrição foi recebida com sucesso! Aguarde retorno por e-mail."
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error requesting registration:", error);
-      const backendMessage = error.response?.data?.message;
-      const errorMessage = Array.isArray(backendMessage)
-        ? backendMessage[0]
-        : backendMessage || "Ocorreu um erro ao processar sua solicitação. Verifique os dados e tente novamente.";
+      const errorMessage =
+        error instanceof Error && error.message
+          ? error.message
+          : "Ocorreu um erro ao processar sua solicitação. Verifique os dados e tente novamente.";
 
       setFeedback({
         type: "error",
         message: errorMessage
       });
 
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    } finally {
-      setLoading(false);
+      window.scrollTo?.({ top: 0, behavior: "smooth" });
     }
   };
 
@@ -128,7 +124,10 @@ export default function SolicitarInscricao() {
         <div className="bg-brand-gray-light border border-brand-gray-medium p-8 md:p-12 rounded-[2.5rem] shadow-xl shadow-brand-black/5">
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {feedback.type === "error" && (
-              <div className="md:col-span-2 bg-red-50 border border-red-200 text-red-800 p-4 rounded-2xl flex items-start gap-3 shadow-sm animate-pulse-once">
+              <div
+                role="alert"
+                className="md:col-span-2 bg-red-50 border border-red-200 text-red-800 p-4 rounded-2xl flex items-start gap-3 shadow-sm animate-pulse-once"
+              >
                 <FaExclamationTriangle className="text-red-600 mt-1 shrink-0 text-lg animate-pulse" />
                 <div className="flex-1">
                   <h3 className="font-bold text-sm text-red-900">Não foi possível enviar a solicitação</h3>
@@ -282,10 +281,10 @@ export default function SolicitarInscricao() {
             <div className="md:col-span-2 pt-6">
               <button
                 type="submit"
-                disabled={loading}
+                disabled={isPending}
                 className="cursor-pointer w-full bg-brand-purple hover:bg-brand-purple-hover text-white py-4 rounded-xl font-bold transition-all hover:scale-[1.02] active:scale-[0.98] shadow-lg shadow-brand-purple/20 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading ? (
+                {isPending ? (
                   <div className="flex items-center justify-center gap-2">
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
                     Enviando...
