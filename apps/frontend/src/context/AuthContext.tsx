@@ -1,4 +1,12 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useState,
+    type ReactNode,
+} from "react";
+import type { UsuarioResumo } from "@lauf/shared";
 import { api, setSessionExpiredCallback } from "../services/api";
 
 export interface DecodedToken {
@@ -33,7 +41,9 @@ interface AuthContextData {
     isAuthenticated: boolean;
     isLoading: boolean;
     login: (matricula: string, senha: string) => Promise<void>;
-    logout: () => void;
+    logout: () => Promise<void>;
+    logoff: () => Promise<void>;
+    updateUser: (usuario: UsuarioResumo) => void;
     concluirCadastro: (data: ConcluirCadastroData) => Promise<unknown>;
     solicitarRecuperacaoSenha: (data: SolicitarRecuperacaoSenhaData) => Promise<unknown>;
     redefinirSenha: (data: RedefinirSenhaData) => Promise<unknown>;
@@ -97,7 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     }
 
-    async function logout() {
+    const logout = useCallback(async () => {
         try {
             // Chama a rota de logout que irá limpar os cookies
             await api.post("/auth/logout");
@@ -106,7 +116,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } finally {
             setUser(null);
         }
-    }
+    }, []);
+
+    const logoff = useCallback(async () => {
+        try {
+            await api.post("/auth/logoff");
+        } catch (error) {
+            console.error("Falha no logoff", error);
+        } finally {
+            setUser(null);
+        }
+    }, []);
+
+    const updateUser = useCallback((usuario: UsuarioResumo) => {
+        setUser({ ...usuario, sub: usuario.id });
+    }, []);
 
     async function solicitarRecuperacaoSenha(data: SolicitarRecuperacaoSenhaData) {
         try {
@@ -146,6 +170,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 isLoading,
                 login,
                 logout,
+                logoff,
+                updateUser,
                 concluirCadastro,
                 solicitarRecuperacaoSenha,
                 redefinirSenha,

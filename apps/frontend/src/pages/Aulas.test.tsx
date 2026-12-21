@@ -44,6 +44,8 @@ function mockAuthState(user: DecodedToken | null = makeUser()) {
     isLoading: false,
     login: vi.fn(),
     logout: vi.fn(),
+    logoff: vi.fn(),
+    updateUser: vi.fn(),
     concluirCadastro: vi.fn(),
     solicitarRecuperacaoSenha: vi.fn(),
     redefinirSenha: vi.fn(),
