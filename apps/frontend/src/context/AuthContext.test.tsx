@@ -4,19 +4,28 @@ import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'ax
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Cargo, Curso, Genero, type UsuarioResumo } from '@lauf/shared';
 import ProtectedRoute from '../components/ProtectedRoute';
 import { api, setSessionExpiredCallback } from '../services/api';
 import { AuthProvider, useAuth } from './AuthContext';
 
-const MOCK_USUARIO = {
+const MOCK_USUARIO: UsuarioResumo = {
   id: 'usr_1234567890abcdef',
   nome: 'Atleta Teste',
   email: 'atleta@lauf.com',
   matricula: '12345678',
   telefone: '85999999999',
-  cargo: 'ALUNO',
-  genero: 'MASCULINO',
-  curso: 'ENGENHARIA_DA_COMPUTACAO',
+  cargo: Cargo.ALUNO,
+  genero: Genero.MASCULINO,
+  curso: Curso.ENGENHARIA_DA_COMPUTACAO,
+};
+
+const USUARIO_ATUALIZADO: UsuarioResumo = {
+  ...MOCK_USUARIO,
+  nome: 'Atleta Atualizado',
+  telefone: '85988887777',
+  curso: Curso.JOGOS_DIGITAIS,
+  genero: Genero.FEMININO,
 };
 
 function createAxiosError(
@@ -56,7 +65,7 @@ function createOkResponse<T>(
 }
 
 function PaginaProtegidaComFormulario() {
-  const { logout } = useAuth();
+  const { user, logout, logoff, updateUser } = useAuth();
   const [rascunho, setRascunho] = useState('');
   const [erroRequisicao, setErroRequisicao] = useState<string | null>(null);
 
@@ -71,6 +80,11 @@ function PaginaProtegidaComFormulario() {
 
   return (
     <div>
+      <span data-testid="usuario-atual">
+        {user
+          ? `${user.sub}|${user.nome}|${user.telefone}|${user.curso}|${user.genero}`
+          : ''}
+      </span>
       <label htmlFor="rascunho-aula">Observações da aula</label>
       <input
         id="rascunho-aula"
@@ -81,8 +95,14 @@ function PaginaProtegidaComFormulario() {
       <button type="button" onClick={handleCarregarAulas}>
         Carregar aulas
       </button>
+      <button type="button" onClick={() => updateUser(USUARIO_ATUALIZADO)}>
+        Atualizar usuário
+      </button>
       <button type="button" onClick={logout}>
         Sair
+      </button>
+      <button type="button" onClick={logoff}>
+        Encerrar todas
       </button>
       {erroRequisicao ? <p role="alert">{erroRequisicao}</p> : null}
     </div>
@@ -129,6 +149,13 @@ describe('AuthProvider + ProtectedRoute integração', () => {
       }
 
       if (url === '/auth/logout') {
+        return createOkResponse(
+          { ok: true },
+          { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
+        );
+      }
+
+      if (url === '/auth/logoff') {
         return createOkResponse(
           { ok: true },
           { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
@@ -261,5 +288,73 @@ describe('AuthProvider + ProtectedRoute integração', () => {
     expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
     expect(screen.queryByLabelText('Observações da aula')).not.toBeInTheDocument();
     expect(window.location.href).toBe(initialHref);
+  });
+
+  it('deve atualizar user via updateUser preservando sub: usuario.id e mantendo sessão autenticada', async () => {
+    mockSessaoInicialELogout();
+
+    renderAuthIntegrado();
+
+    await screen.findByLabelText('Observações da aula');
+    expect(screen.getByTestId('usuario-atual')).toHaveTextContent(
+      'usr_1234567890abcdef|Atleta Teste|85999999999|ENGENHARIA_DA_COMPUTACAO|MASCULINO',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar usuário' }));
+
+    expect(screen.getByTestId('usuario-atual')).toHaveTextContent(
+      'usr_1234567890abcdef|Atleta Atualizado|85988887777|JOGOS_DIGITAIS|FEMININO',
+    );
+    expect(screen.queryByText('Tela de Login')).not.toBeInTheDocument();
+  });
+
+  it('deve chamar POST /auth/logoff, limpar user e redirecionar via ProtectedRoute para /login sem alterar location.href', async () => {
+    const initialHref = window.location.href;
+    const apiPostSpy = mockSessaoInicialELogout();
+
+    renderAuthIntegrado();
+
+    await screen.findByLabelText('Observações da aula');
+    fireEvent.click(screen.getByRole('button', { name: 'Encerrar todas' }));
+
+    await waitFor(() => {
+      expect(apiPostSpy).toHaveBeenCalledWith('/auth/logoff');
+    });
+
+    expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Observações da aula')).not.toBeInTheDocument();
+    expect(window.location.href).toBe(initialHref);
+  });
+
+  it('deve garantir limpeza de user e redirecionamento para /login mesmo quando POST /auth/logoff falhar', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const apiPostSpy = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+      if (url === '/auth/validar-sessao') {
+        return createOkResponse(
+          { usuario: MOCK_USUARIO },
+          { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
+        );
+      }
+
+      if (url === '/auth/logoff') {
+        throw createAxiosError(500, {
+          headers: new AxiosHeaders(),
+        } as InternalAxiosRequestConfig);
+      }
+
+      throw new Error(`POST inesperado em api.post: ${url}`);
+    });
+
+    renderAuthIntegrado();
+
+    await screen.findByLabelText('Observações da aula');
+    fireEvent.click(screen.getByRole('button', { name: 'Encerrar todas' }));
+
+    await waitFor(() => {
+      expect(apiPostSpy).toHaveBeenCalledWith('/auth/logoff');
+    });
+
+    expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Observações da aula')).not.toBeInTheDocument();
   });
 });

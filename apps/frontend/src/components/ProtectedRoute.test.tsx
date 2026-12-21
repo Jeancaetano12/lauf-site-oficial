@@ -15,6 +15,8 @@ function mockAuthState(overrides: Partial<ReturnType<typeof useAuth>> = {}) {
     isLoading: false,
     login: vi.fn(),
     logout: vi.fn(),
+    logoff: vi.fn(),
+    updateUser: vi.fn(),
     concluirCadastro: vi.fn(),
     solicitarRecuperacaoSenha: vi.fn(),
     redefinirSenha: vi.fn(),
