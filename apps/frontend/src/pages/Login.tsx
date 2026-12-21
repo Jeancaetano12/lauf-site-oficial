@@ -65,12 +65,13 @@ export default function Login() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-brand-gray-medium ml-1">Matrícula</label>
+            <label htmlFor="login-matricula" className="text-sm font-medium text-brand-gray-medium ml-1">Matrícula</label>
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-gray-medium">
                 <FaEnvelope className="text-sm" />
               </span>
               <input
+                id="login-matricula"
                 type="text"
                 placeholder="00000000"
                 maxLength={9}
@@ -87,12 +88,13 @@ export default function Login() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-brand-gray-medium ml-1">Senha</label>
+            <label htmlFor="login-senha" className="text-sm font-medium text-brand-gray-medium ml-1">Senha</label>
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-gray-medium">
                 <FaLock className="text-sm" />
               </span>
               <input
+                id="login-senha"
                 type="password"
                 placeholder="••••••••"
                 value={senha}

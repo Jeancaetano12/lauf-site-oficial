@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError, AxiosHeaders } from 'axios';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../services/api';
 import {
   type Aula,
@@ -72,7 +72,28 @@ function makeValidationAxiosError(message: string | string[]) {
   );
 }
 
+function makeApiAxiosError(status: number, message: string | string[]) {
+  const headers = new AxiosHeaders();
+  return new AxiosError(
+    `Request failed with status code ${status}`,
+    status >= 500 ? 'ERR_BAD_RESPONSE' : 'ERR_BAD_REQUEST',
+    { headers },
+    undefined,
+    {
+      data: { message },
+      status,
+      statusText: `HTTP ${status}`,
+      headers,
+      config: { headers },
+    },
+  );
+}
+
 describe('useAulas', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.resetAllMocks();
+  });
   it('deve buscar aulas na montagem inicial e reutilizar o cache do QueryClient em nova montagem dentro do staleTime', async () => {
     const aulasMock: Aula[] = [makeAula()];
     vi.mocked(api.get).mockResolvedValueOnce({ data: aulasMock });
@@ -321,4 +342,169 @@ describe('useAulas', () => {
       .mock.calls.filter(([url]) => url === '/aulas/professores').length;
     expect(callsAfterSecondEnabled).toBe(1);
   });
+
+  it('deve expor mensagem da API em error quando GET /aulas falhar com AxiosError', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.get).mockRejectedValueOnce(
+      makeApiAxiosError(503, 'Serviço de aulas indisponível'),
+    );
+
+    const { Wrapper } = createWrapper();
+    const { result } = renderHook(() => useAulas(), { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(api.get).toHaveBeenCalledWith('/aulas');
+    expect(result.current.aulas).toEqual([]);
+    expect(result.current.error).toBe('Serviço de aulas indisponível');
+  });
+
+  it('deve expor fallback padrão em error quando GET /aulas falhar com erro genérico de rede', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('Falha de rede'));
+
+    const { Wrapper } = createWrapper();
+    const { result } = renderHook(() => useAulas(), { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(api.get).toHaveBeenCalledWith('/aulas');
+    expect(result.current.aulas).toEqual([]);
+    expect(result.current.error).toBe('Erro ao buscar as aulas.');
+  });
+
+  it.each([
+    {
+      cenario: 'mensagem da API',
+      erro: makeApiAxiosError(400, 'Conflito de horário para o professor'),
+      mensagemEsperada: 'Conflito de horário para o professor',
+    },
+    {
+      cenario: 'erro genérico com fallback',
+      erro: new Error('Timeout inesperado'),
+      mensagemEsperada: 'Erro desconhecido ao agendar aula.',
+    },
+  ])(
+    'deve tratar falha em criarAula ($cenario), restaurar isCreating e não disparar refetch de /aulas',
+    async ({ erro, mensagemEsperada }) => {
+      const aulaInicial = makeAula();
+      vi.mocked(api.get).mockResolvedValueOnce({ data: [aulaInicial] });
+      vi.mocked(api.post).mockRejectedValueOnce(erro);
+
+      const { Wrapper } = createWrapper();
+      const { result } = renderHook(() => useAulas(), { wrapper: Wrapper });
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      });
+
+      const novaAula: CriarAulaDTO = {
+        professorId: 'prof_1',
+        titulo: 'Robótica Aplicada',
+        local: 'Lab 3',
+        descricao: 'Sensores',
+        status: 'AGENDADA',
+        dataHora: '2026-12-22T15:00:00.000Z',
+      };
+
+      await act(async () => {
+        await expect(result.current.criarAula(novaAula)).rejects.toThrow(
+          mensagemEsperada,
+        );
+      });
+
+      await waitFor(() => {
+        expect(result.current.error).toBe(mensagemEsperada);
+      });
+      expect(result.current.isCreating).toBe(false);
+      expect(api.get).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    {
+      cenario: 'mensagem da API',
+      erro: makeApiAxiosError(409, 'Aula já está concluída'),
+      mensagemEsperada: 'Aula já está concluída',
+    },
+    {
+      cenario: 'erro genérico com fallback',
+      erro: new Error('Erro de conexão'),
+      mensagemEsperada: 'Erro ao cancelar aula.',
+    },
+  ])(
+    'deve tratar falha em cancelarAula ($cenario), expor error e cancelError, restaurar isCanceling e não disparar refetch',
+    async ({ erro, mensagemEsperada }) => {
+      const aulaInicial = makeAula();
+      vi.mocked(api.get).mockResolvedValueOnce({ data: [aulaInicial] });
+      vi.mocked(api.patch).mockRejectedValueOnce(erro);
+
+      const { Wrapper } = createWrapper();
+      const { result } = renderHook(() => useAulas(), { wrapper: Wrapper });
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      });
+
+      await act(async () => {
+        await expect(result.current.cancelarAula('aula_1')).rejects.toThrow(
+          mensagemEsperada,
+        );
+      });
+
+      await waitFor(() => {
+        expect(result.current.error).toBe(mensagemEsperada);
+        expect(result.current.cancelError).toBe(mensagemEsperada);
+      });
+      expect(result.current.isCanceling).toBe(false);
+      expect(api.get).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('não deve chamar api.get em useAulaDetalhes quando id for indefinido', () => {
+    const { Wrapper } = createWrapper();
+    const { result } = renderHook(() => useAulaDetalhes(undefined), {
+      wrapper: Wrapper,
+    });
+
+    expect(api.get).toHaveBeenCalledTimes(0);
+    expect(result.current.aula).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it.each([
+    {
+      cenario: 'mensagem da API',
+      erro: makeApiAxiosError(404, 'Aula não encontrada'),
+      mensagemEsperada: 'Aula não encontrada',
+    },
+    {
+      cenario: 'erro genérico com fallback',
+      erro: new Error('Falha de rede'),
+      mensagemEsperada: 'Erro ao carregar detalhes da aula.',
+    },
+  ])(
+    'deve expor erro em useAulaDetalhes quando GET /aulas/:id falhar ($cenario)',
+    async ({ erro, mensagemEsperada }) => {
+      vi.mocked(api.get).mockRejectedValueOnce(erro);
+
+      const { Wrapper } = createWrapper();
+      const { result } = renderHook(() => useAulaDetalhes('aula_1'), {
+        wrapper: Wrapper,
+      });
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      });
+
+      expect(api.get).toHaveBeenCalledWith('/aulas/aula_1');
+      expect(result.current.aula).toBeNull();
+      expect(result.current.error).toBe(mensagemEsperada);
+    },
+  );
 });

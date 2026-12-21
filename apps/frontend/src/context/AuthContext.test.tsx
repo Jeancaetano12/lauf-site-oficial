@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { useState } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Cargo, Curso, Genero, type UsuarioResumo } from '@lauf/shared';
 import ProtectedRoute from '../components/ProtectedRoute';
@@ -109,12 +109,62 @@ function PaginaProtegidaComFormulario() {
   );
 }
 
+function PainelAutenticacaoLogin() {
+  const { user, isAuthenticated, isLoading, login } = useAuth();
+  const [statusLogin, setStatusLogin] = useState<string>('ocioso');
+
+  const handleExecutarLogin = async () => {
+    try {
+      await login('12345678', 'senha123');
+      setStatusLogin('sucesso');
+    } catch (error) {
+      setStatusLogin(
+        error instanceof Error ? error.message : 'Erro desconhecido',
+      );
+    }
+  };
+
+  return (
+    <div>
+      <div>Tela de Login</div>
+      <span data-testid="auth-loading">{String(isLoading)}</span>
+      <span data-testid="auth-authenticated">{String(isAuthenticated)}</span>
+      <span data-testid="auth-user-sub">{user?.sub ?? 'null'}</span>
+      <span data-testid="status-login">{statusLogin}</span>
+      <button type="button" onClick={handleExecutarLogin}>
+        Executar login
+      </button>
+      <Link to="/aulas">Ir para aulas</Link>
+    </div>
+  );
+}
+
 function renderAuthIntegrado() {
   return render(
     <AuthProvider>
       <MemoryRouter initialEntries={['/aulas']}>
         <Routes>
           <Route path="/login" element={<div>Tela de Login</div>} />
+          <Route
+            path="/aulas"
+            element={
+              <ProtectedRoute>
+                <PaginaProtegidaComFormulario />
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>,
+  );
+}
+
+function renderAuthComRotaLogin() {
+  return render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={['/aulas']}>
+        <Routes>
+          <Route path="/login" element={<PainelAutenticacaoLogin />} />
           <Route
             path="/aulas"
             element={
@@ -356,5 +406,195 @@ describe('AuthProvider + ProtectedRoute integração', () => {
 
     expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
     expect(screen.queryByLabelText('Observações da aula')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { descricao: 'erro 401', status: 401 as number | null },
+    { descricao: 'erro de rede', status: null as number | null },
+  ])(
+    'deve manter user null, finalizar isLoading e redirecionar para /login quando /auth/validar-sessao falhar com $descricao',
+    async ({ status }) => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const apiPostSpy = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+        if (url === '/auth/validar-sessao') {
+          throw createAxiosError(status, {
+            headers: new AxiosHeaders(),
+          } as InternalAxiosRequestConfig);
+        }
+
+        throw new Error(`POST inesperado em api.post: ${url}`);
+      });
+
+      renderAuthComRotaLogin();
+
+      expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(apiPostSpy).toHaveBeenCalledWith('/auth/validar-sessao');
+      });
+      expect(screen.getByTestId('auth-loading')).toHaveTextContent('false');
+      expect(screen.getByTestId('auth-authenticated')).toHaveTextContent('false');
+      expect(screen.getByTestId('auth-user-sub')).toHaveTextContent('null');
+      expect(screen.queryByLabelText('Observações da aula')).not.toBeInTheDocument();
+    },
+  );
+
+  it('deve manter user null, finalizar isLoading e redirecionar para /login quando /auth/validar-sessao responder 200 sem usuario', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const apiPostSpy = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+      if (url === '/auth/validar-sessao') {
+        return createOkResponse(
+          {},
+          { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
+        );
+      }
+
+      throw new Error(`POST inesperado em api.post: ${url}`);
+    });
+
+    renderAuthComRotaLogin();
+
+    expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(apiPostSpy).toHaveBeenCalledWith('/auth/validar-sessao');
+    });
+    expect(screen.getByTestId('auth-loading')).toHaveTextContent('false');
+    expect(screen.getByTestId('auth-authenticated')).toHaveTextContent('false');
+    expect(screen.getByTestId('auth-user-sub')).toHaveTextContent('null');
+  });
+
+  it('deve enviar POST /auth/login com credenciais, popular user com sub: usuario.id e liberar rota protegida em sucesso', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const apiPostSpy = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+      if (url === '/auth/validar-sessao') {
+        return createOkResponse(
+          { usuario: null },
+          { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
+        );
+      }
+
+      if (url === '/auth/login') {
+        return createOkResponse(
+          { usuario: MOCK_USUARIO },
+          { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
+        );
+      }
+
+      throw new Error(`POST inesperado em api.post: ${url}`);
+    });
+
+    renderAuthComRotaLogin();
+
+    expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Executar login' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status-login')).toHaveTextContent('sucesso');
+    });
+
+    expect(apiPostSpy).toHaveBeenCalledWith('/auth/login', {
+      matricula: '12345678',
+      senha: 'senha123',
+    });
+    expect(screen.getByTestId('auth-loading')).toHaveTextContent('false');
+    expect(screen.getByTestId('auth-authenticated')).toHaveTextContent('true');
+    expect(screen.getByTestId('auth-user-sub')).toHaveTextContent(
+      MOCK_USUARIO.id,
+    );
+
+    fireEvent.click(screen.getByRole('link', { name: 'Ir para aulas' }));
+
+    expect(
+      await screen.findByLabelText('Observações da aula'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('usuario-atual')).toHaveTextContent(
+      `${MOCK_USUARIO.id}|${MOCK_USUARIO.nome}`,
+    );
+  });
+
+  it('deve propagar erro ao chamador e manter user null e isLoading false quando POST /auth/login falhar com 401', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const apiPostSpy = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+      if (url === '/auth/validar-sessao') {
+        return createOkResponse(
+          { usuario: null },
+          { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
+        );
+      }
+
+      if (url === '/auth/login') {
+        throw createAxiosError(401, {
+          headers: new AxiosHeaders(),
+        } as InternalAxiosRequestConfig);
+      }
+
+      throw new Error(`POST inesperado em api.post: ${url}`);
+    });
+
+    renderAuthComRotaLogin();
+
+    expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Executar login' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status-login')).toHaveTextContent(
+        'Request failed with status code 401',
+      );
+    });
+
+    expect(apiPostSpy).toHaveBeenCalledWith('/auth/login', {
+      matricula: '12345678',
+      senha: 'senha123',
+    });
+    expect(screen.getByTestId('auth-loading')).toHaveTextContent('false');
+    expect(screen.getByTestId('auth-authenticated')).toHaveTextContent('false');
+    expect(screen.getByTestId('auth-user-sub')).toHaveTextContent('null');
+  });
+
+  it('deve garantir limpeza de user no finally e redirecionamento para /login sem alterar location.href quando POST /auth/logout falhar', async () => {
+    const initialHref = window.location.href;
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const apiPostSpy = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+      if (url === '/auth/validar-sessao') {
+        return createOkResponse(
+          { usuario: MOCK_USUARIO },
+          { headers: new AxiosHeaders() } as InternalAxiosRequestConfig,
+        );
+      }
+
+      if (url === '/auth/logout') {
+        throw createAxiosError(500, {
+          headers: new AxiosHeaders(),
+        } as InternalAxiosRequestConfig);
+      }
+
+      throw new Error(`POST inesperado em api.post: ${url}`);
+    });
+
+    renderAuthComRotaLogin();
+
+    await screen.findByLabelText('Observações da aula');
+    fireEvent.click(screen.getByRole('button', { name: 'Sair' }));
+
+    await waitFor(() => {
+      expect(apiPostSpy).toHaveBeenCalledWith('/auth/logout');
+    });
+
+    expect(await screen.findByText('Tela de Login')).toBeInTheDocument();
+    expect(screen.getByTestId('auth-authenticated')).toHaveTextContent('false');
+    expect(screen.getByTestId('auth-user-sub')).toHaveTextContent('null');
+    expect(screen.queryByLabelText('Observações da aula')).not.toBeInTheDocument();
+    expect(window.location.href).toBe(initialHref);
   });
 });
